@@ -1,0 +1,129 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sudoku-production
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.1"
+          python-version: "3.13"
+          enable-cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install OpenCV system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0t64
+      - name: Test the Python backend
+        run: |
+          uv sync --locked
+          uv run --locked pytest
+          uv run --locked ruff check
+          uv run --locked ty check
+      - name: Check and build the frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run lint
+          npm run format:check
+          npm run build
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+      TF_VAR_region: ${{ vars.GCP_REGION || 'us-central1' }}
+      TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      TOFU_STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check deployment settings
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for setting in TF_VAR_project_id TOFU_STATE_BUCKET TF_VAR_cloudflare_zone_id \
+            GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT CLOUDFLARE_API_TOKEN; do
+            if [[ -z "${!setting}" ]]; then
+              echo "::error::Missing deployment setting: $setting"
+              exit 1
+            fi
+          done
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: "1.13.1"
+          tofu_wrapper: false
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Initialize OpenTofu and find the image repository
+        id: registry
+        run: |
+          tofu -chdir=infra init -input=false \
+            -backend-config="bucket=$TOFU_STATE_BUCKET" -backend-config="prefix=sudoku"
+          tofu -chdir=infra validate
+          if ! repository="$(tofu -chdir=infra output -raw image_repository)"; then
+            tofu -chdir=infra apply -input=false -auto-approve \
+              -target=google_artifact_registry_repository.app
+            repository="$(tofu -chdir=infra output -raw image_repository)"
+          fi
+          gcloud auth configure-docker "${repository%%/*}" --quiet
+          printf 'repository=%s\n' "$repository" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - name: Build and push the container
+        id: image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.registry.outputs.repository }}:${{ github.sha }}
+      - name: Refresh Google Cloud credentials for deployment
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Plan and deploy the new image
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_image_digest: ${{ steps.image.outputs.digest }}
+        run: |
+          plan="$RUNNER_TEMP/sudoku.tfplan"
+          tofu -chdir=infra plan -input=false -out="$plan"
+          tofu -chdir=infra apply -input=false "$plan"
+      - name: Verify the Cloud Run health endpoint
+        run: |
+          service_url="$(tofu -chdir=infra output -raw service_url)"
+          curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --max-time 15 \
+            "$service_url/api/health"

@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!sudoku_checker/
+!sudoku_checker/**
+sudoku_checker/**/__pycache__/
+sudoku_checker/**/*.pyc
+!web/
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/
+!web/src/**
