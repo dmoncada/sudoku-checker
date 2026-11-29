@@ -89,14 +89,22 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v3
       - name: Initialize OpenTofu and find the image repository
         id: registry
+        shell: bash
         run: |
           tofu -chdir=infra init -input=false \
             -backend-config="bucket=$TOFU_STATE_BUCKET" -backend-config="prefix=sudoku"
           tofu -chdir=infra validate
-          if ! repository="$(tofu -chdir=infra output -raw image_repository)"; then
+          outputs="$(tofu -chdir=infra output -json)"
+          repository="$(jq -r '.image_repository.value // empty' <<< "$outputs")"
+          if [[ -z "$repository" ]]; then
             tofu -chdir=infra apply -input=false -auto-approve \
               -target=google_artifact_registry_repository.app
-            repository="$(tofu -chdir=infra output -raw image_repository)"
+            outputs="$(tofu -chdir=infra output -json)"
+            repository="$(jq -r '.image_repository.value // empty' <<< "$outputs")"
+          fi
+          if [[ ! "$repository" =~ ^[a-z0-9-]+-docker\.pkg\.dev/[a-z0-9-]+/[a-z0-9-]+/[a-z0-9-]+$ ]]; then
+            echo "::error::OpenTofu did not return a valid Artifact Registry image path."
+            exit 1
           fi
           gcloud auth configure-docker "${repository%%/*}" --quiet
           printf 'repository=%s\n' "$repository" >> "$GITHUB_OUTPUT"
