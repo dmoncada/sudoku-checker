@@ -78,27 +78,36 @@ curl -fsS "${SERVICE_URL}/api/health"
 Keep `infra/deploy.auto.tfvars` and `infra/release.auto.tfvars` for subsequent
 plans. Use a separate checkout if you deploy to a second GCP project.
 
-### Enable `sudoku.dmoncada.net`
+### Enable a custom domain
 
 The OpenTofu configuration can create a Cloud Run domain mapping and publish
 the CNAME returned by Google in Cloudflare. This uses Cloud Run's preview
 domain-mapping feature, which is available in `us-central1`. Cloudflare serves
-DNS for the record and Google serves HTTPS. [Cloud Run domain mapping](https://docs.cloud.google.com/run/docs/mapping-custom-domains)
+DNS for the record and Google serves HTTPS. By default, the service uses its
+generated Cloud Run URL. The examples below use `sudoku.example.com` as the
+custom hostname and `example.com` as the DNS zone. [Cloud Run domain mapping](https://docs.cloud.google.com/run/docs/mapping-custom-domains)
 
-1. Run `gcloud domains list-user-verified`. If `dmoncada.net` is missing, run
-   `gcloud domains verify dmoncada.net` and follow Search Console's instructions
-   to publish the Google verification TXT record at the root of `dmoncada.net`.
-   Verify ownership with the Google account used by OpenTofu's Application
-   Default Credentials.
-2. Copy the `dmoncada.net` Zone ID from the Cloudflare dashboard and create an
+1. Run `gcloud domains list-user-verified`. If your zone is missing, run
+   `gcloud domains verify example.com` with your zone name and follow Search
+   Console's instructions to publish the Google verification TXT record at
+   the root of the zone. Verify ownership with the Google account used by
+   OpenTofu's Application Default Credentials.
+2. Copy your Zone ID from the Cloudflare dashboard and create an
    **Edit zone DNS** token restricted to that zone. OpenTofu reads the token
    from the environment. [Cloudflare API tokens](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)
-3. From the repository root, use the actual Zone ID below and enter the token
-   when prompted. Run these commands after deploying the image at least once.
+3. After deploying the image at least once, set both values in the ignored
+   `infra/domain.auto.tfvars` file. If the file already exists, add or update
+   the hostname alongside your existing Zone ID. OpenTofu loads this file
+   automatically.
+
+   ```hcl
+   custom_domain      = "sudoku.example.com"
+   cloudflare_zone_id = "replace-with-your-cloudflare-zone-id"
+   ```
+
+4. From the repository root, run these commands and enter the token when prompted.
 
    ```sh
-   ZONE_ID='replace-with-the-dmoncada-net-zone-id'
-   printf 'cloudflare_zone_id = "%s"\n' "$ZONE_ID" > infra/domain.auto.tfvars
    printf 'Cloudflare API token: '
    read -rs CLOUDFLARE_API_TOKEN
    printf '\n'
@@ -114,6 +123,7 @@ validation. Provide the token for subsequent OpenTofu runs that manage the DNS
 record. [Cloudflare proxy status](https://developers.cloudflare.com/dns/proxy-status/)
 
 ```sh
-dig +short CNAME sudoku.dmoncada.net
-curl -fsS https://sudoku.dmoncada.net/api/health
+CUSTOM_DOMAIN_URL="$(tofu -chdir=infra output -raw custom_domain_url)"
+dig +short CNAME "${CUSTOM_DOMAIN_URL#https://}"
+curl -fsS "${CUSTOM_DOMAIN_URL}/api/health"
 ```

@@ -6,7 +6,7 @@ Cloud Run serves the same container in production.
 
 ```mermaid
 flowchart LR
-    Browser["Browser"] -->|"HTTPS · sudoku.dmoncada.net"| Run["Google Cloud Run"]
+    Browser["Browser"] -->|"HTTPS"| Run["Google Cloud Run"]
     DNS["Cloudflare DNS"] -.->|"CNAME to Google"| Run
     Run --> UI["React frontend"]
     Run --> API["FastAPI"]
@@ -38,7 +38,7 @@ processes, with Vite forwarding `/api` to the backend. [Local setup](README.md#r
 ## Deployment
 
 `deploy/release.sh` builds a `linux/amd64` image and pushes it to Artifact
-Registry. OpenTofu deploys that image to Cloud Run by digest. It also manages
-the Cloud Run custom domain mapping and the Cloudflare DNS-only record for
-`sudoku.dmoncada.net`. Google manages the HTTPS certificate. A versioned Cloud
-Storage bucket holds OpenTofu state. [Deployment guide](deploy/README.md)
+Registry. OpenTofu deploys that image to Cloud Run by digest. When a custom
+hostname is configured, OpenTofu manages its Cloud Run domain mapping and
+Cloudflare DNS-only record. Google manages the HTTPS certificate. A versioned
+Cloud Storage bucket holds OpenTofu state. [Deployment guide](deploy/README.md)

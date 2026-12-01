@@ -10,5 +10,5 @@ output "service_url" {
 
 output "custom_domain_url" {
   description = "Custom HTTPS URL when a Cloudflare zone is configured."
-  value       = var.cloudflare_zone_id == null ? null : "https://${local.custom_domain}"
+  value       = var.cloudflare_zone_id != null && var.custom_domain != null ? "https://${var.custom_domain}" : null
 }

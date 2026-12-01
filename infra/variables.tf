@@ -32,8 +32,14 @@ variable "deletion_protection" {
   default     = true
 }
 
+variable "custom_domain" {
+  description = "Custom hostname for Cloud Run, such as sudoku.example.com. Required when cloudflare_zone_id is set."
+  type        = string
+  default     = null
+}
+
 variable "cloudflare_zone_id" {
-  description = "Cloudflare zone ID for dmoncada.net. Set it to enable sudoku.dmoncada.net."
+  description = "Cloudflare zone ID for the custom hostname. Leave unset to use only the Cloud Run URL."
   type        = string
   default     = null
 

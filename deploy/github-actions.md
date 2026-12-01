@@ -70,7 +70,7 @@ printf 'GCP_DEPLOY_SERVICE_ACCOUNT=%s\n' "$DEPLOY_ACCOUNT"
 ```
 
 In Google Search Console, add the deploy service account as a verified owner
-of `dmoncada.net` so it can create the Cloud Run domain mapping after teardown.
+of your DNS zone so it can create the Cloud Run domain mapping after teardown.
 [Cloud Run domain ownership](https://docs.cloud.google.com/run/docs/mapping-custom-domains#add_verified_domain_owners_to_other_users_or_service_accounts)
 
 ## Configure the GitHub repository
@@ -85,6 +85,7 @@ variables. Use the existing state bucket name without the `gs://` prefix.
 | `TOFU_STATE_BUCKET` | The existing state bucket |
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | The provider resource name printed above |
 | `GCP_DEPLOY_SERVICE_ACCOUNT` | The deploy service account email printed above |
+| `CUSTOM_DOMAIN` | The full hostname from `infra/domain.auto.tfvars`, such as `sudoku.example.com` |
 | `CLOUDFLARE_ZONE_ID` | The Zone ID from `infra/domain.auto.tfvars` |
 
 Add the Cloudflare DNS-edit token as a repository **secret** named
